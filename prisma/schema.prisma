@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Core (shared by every module) ----------
+
+model User {
+  id           String   @id @default(cuid())
+  phoneNumber  String   @unique // WhatsApp number, in international format — identity, no password
+  activeModule String   @default("khata")
+  createdAt    DateTime @default(now())
+
+  conversationState ConversationState?
+  customers         Customer[]
+  ledgerEntries     LedgerEntry[]
+}
+
+// One row per user: what multi-step flow they're in, and any partial data collected so far.
+model ConversationState {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  flow      String?  // e.g. "add_customer", "add_entry"
+  step      String?  // e.g. "awaiting_name", "awaiting_amount"
+  tempData  String?  // JSON-encoded partial input
+  updatedAt DateTime @updatedAt
+}
+
+// ---------- Module 1: Khata (shop credit tracker) ----------
+
+model Customer {
+  id        String   @id @default(cuid())
+  userId    String   // the shop owner this customer belongs to
+  user      User     @relation(fields: [userId], references: [id])
+  name      String
+  phone     String?
+  createdAt DateTime @default(now())
+
+  ledgerEntries LedgerEntry[]
+}
+
+model LedgerEntry {
+  id         String   @id @default(cuid())
+  userId     String   // the shop owner (denormalized for fast "today's totals" queries)
+  user       User     @relation(fields: [userId], references: [id])
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  type       String   // "gave" (shop owner gave credit) | "received" (customer paid back)
+  amount     Int      // store in paise/whole-rupee as integer to avoid float rounding
+  note       String?
+  createdAt  DateTime @default(now())
+}
